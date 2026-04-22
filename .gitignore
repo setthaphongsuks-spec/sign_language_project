@@ -1,0 +1,36 @@
+# Large data directories
+MP_Data/
+landmark_data/
+asl-alphabet/
+asl-signs/train_landmark_files/
+
+# Model files
+*.h5
+*.npy
+
+# Environment
+sign_env311/
+__pycache__/
+*.pyc
+
+# IDE
+.vscode/
+.DS_Store
+
+# System
+*.log
+Logs/
+
+# Dataset archives
+*.zip
+asl-signs.zip
+
+# Keys and sensitive files
+key.txt
+
+# Dataset files
+asl-signs/train.csv
+asl-signs/sign_to_prediction_index_map.json
+
+# Installation scripts
+get-pip.py
