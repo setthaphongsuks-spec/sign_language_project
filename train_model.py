@@ -1,11 +1,3 @@
-# train_model.py
-# เทรน MLP classifier จาก landmark 63 features → 29 class (A-Z + space/del/nothing)
-#
-# ทำไมใช้ MLP ไม่ใช้ CNN?
-#   - Input คือ landmark coordinates (63 ตัวเลข) ไม่ใช่รูปภาพ
-#   - MLP เร็วกว่า เล็กกว่า แม่นยำพอสำหรับ static gesture
-#   - inference < 1ms บน CPU
-
 import numpy as np
 from pathlib import Path
 from sklearn.model_selection import train_test_split
@@ -24,12 +16,12 @@ def load_data():
     for label in ACTIONS:
         label_dir = DATA_PATH / label
         if not label_dir.exists():
-            print(f"  ⚠️  ไม่พบ {label_dir} — ข้าม")
+            print(f"ไม่พบ {label_dir} — ข้าม")
             continue
 
         files = sorted(label_dir.glob("*.npy"))
         if not files:
-            print(f"  ⚠️  {label}: ไม่มีไฟล์ .npy")
+            print(f"{label}: ไม่มีไฟล์ .npy")
             continue
 
         for f in files:
@@ -90,7 +82,7 @@ def main():
     )
     print(f"Train: {len(X_train)} | Val: {len(X_val)}\n")
 
-    # ── Model: MLP ──────────────────────────────────────────────────────────
+    #Model: MLP
     model = Sequential([
         Dense(256, activation="relu", input_shape=(FEATURE_DIM,)),
         BatchNormalization(),
@@ -115,7 +107,7 @@ def main():
     )
     model.summary()
 
-    # ── Callbacks ────────────────────────────────────────────────────────────
+    #Callbacks
     callbacks = [
         ModelCheckpoint(
             str(MODEL_PATH),
@@ -145,7 +137,7 @@ def main():
         callbacks=callbacks,
     )
 
-    print(f"\n✅ บันทึก model แล้ว: {MODEL_PATH}")
+    print(f"\nบันทึก model แล้ว: {MODEL_PATH}")
     print(f"ขั้นตอนถัดไป → python realtime.py")
 
 

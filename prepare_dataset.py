@@ -1,19 +1,3 @@
-# prepare_dataset.py
-# แปลงรูปภาพจาก Kaggle ASL Alphabet → landmark .npy
-#
-# Dataset: ASL Alphabet by grassknoted
-# https://www.kaggle.com/datasets/grassknoted/asl-alphabet
-#
-# วิธีโหลด:
-#   kaggle datasets download -d grassknoted/asl-alphabet
-#   unzip asl-alphabet.zip -d asl-alphabet/
-#
-# โครงสร้างที่คาดหวัง:
-#   asl-alphabet/
-#     asl_alphabet_train/
-#       A/  B/  C/ ... Z/  space/  del/  nothing/
-#         *.jpg  (ตัวละ ~3,000 รูป)
-
 import cv2
 import numpy as np
 import mediapipe as mp
@@ -70,7 +54,7 @@ def main():
         for label in ACTIONS:
             label_dir = ASL_DATA_PATH / label
             if not label_dir.exists():
-                print(f"  ⚠️  ไม่พบโฟลเดอร์: {label_dir}")
+                print(f"ไม่พบโฟลเดอร์: {label_dir}")
                 continue
 
             out_dir = DATA_PATH / label
@@ -98,7 +82,7 @@ def main():
 
             print(f"บันทึกแล้ว {ok_count} vectors")
 
-    print(f"\n✅ เสร็จสิ้น!")
+    print(f"\n เสร็จสิ้น!")
     print(f"   บันทึกใหม่     : {stats['ok']}")
     print(f"   ข้าม (มีแล้ว)  : {stats['skip']}")
     print(f"   detect ไม่ได้  : {stats['no_hand']}")

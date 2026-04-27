@@ -1,4 +1,3 @@
-# test_mediapipe.py — ทดสอบว่า MediaPipe ทำงานได้ก่อนเริ่ม pipeline
 import cv2
 import mediapipe as mp
 
