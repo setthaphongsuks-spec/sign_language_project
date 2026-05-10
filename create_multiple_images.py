@@ -1,66 +1,60 @@
 import os
 import random
+from pathlib import Path
 from PIL import Image
-from tkinter import Tk, filedialog
 
-# เลือกรูปต้นแบบ
-root = Tk()
-root.withdraw()
+# รับ path จาก argument หรือ input() แทน
+import sys
 
-file_path = filedialog.askopenfilename(
-    title="เลือกรูปต้นแบบ",
-    filetypes=[("Image Files", "*.png *.jpg *.jpeg")]
-)
+def get_source_path() -> Path:
+    if len(sys.argv) >= 2:
+        p = Path(sys.argv[1])
+    else:
+        raw = input("ระบุ path รูปต้นแบบ (png/jpg): ").strip().strip('"').strip("'")
+        p = Path(raw)
 
-if not file_path:
-    print("ไม่ได้เลือกรูป")
-    exit()
+    if not p.exists():
+        print(f"ไม่พบไฟล์: {p}")
+        sys.exit(1)
+    return p
 
-# โหลดรูปต้นฉบับ
-original = Image.open(file_path).convert("RGB")
 
-# สร้างโฟลเดอร์
-output_folder = "generated_images"
-os.makedirs(output_folder, exist_ok=True)
+def augment_image(original: Image.Image, width: int, height: int) -> Image.Image:
+    """Augment เล็กน้อย: หมุนเล็กน้อย + crop ขอบ"""
+    angle   = random.uniform(-1, 1)
+    rotated = original.rotate(angle, resample=Image.BICUBIC, expand=False)
 
-width, height = original.size
+    crop_px = 5
+    cropped = rotated.crop((crop_px, crop_px, width - crop_px, height - crop_px))
 
-# สร้าง 3000 รูป
-# ไม่มีขอบเขียว
-for i in range(3000):
+    return cropped.resize((width, height), resample=Image.BICUBIC)
 
-    img = original.copy()
 
-    # หมุนน้อยมาก
-    angle = random.uniform(-1, 1)
+def main():
+    file_path = get_source_path()
+    original  = Image.open(file_path).convert("RGB")
+    width, height = original.size
 
-    rotated = img.rotate(
-        angle,
-        resample=Image.BICUBIC,
-        expand=False
+    # ← แก้ไข: บันทึกไปตรงๆ ที่ dataset/clear/ เพื่อ prepare_dataset.py จะหาเจอ
+    output_folder = Path(
+        "asl-alphabet/asl_alphabet_train/asl_alphabet_train/clear"
     )
+    output_folder.mkdir(parents=True, exist_ok=True)
 
-    # Crop ขอบออกนิดหน่อย
-    crop_pixels = 5
+    NUM_IMAGES = 3000
+    print(f"สร้าง {NUM_IMAGES} รูป → {output_folder}")
 
-    cropped = rotated.crop((
-        crop_pixels,
-        crop_pixels,
-        width - crop_pixels,
-        height - crop_pixels
-    ))
+    for i in range(NUM_IMAGES):
+        img       = augment_image(original, width, height)
+        save_path = output_folder / f"clear{i + 1}.jpg"
+        img.save(str(save_path), quality=95)   # ← แก้ไข: 95 แทน 100 (เร็วกว่า, ขนาดเล็กกว่า)
 
-    # Resize กลับขนาดเดิม
-    final_img = cropped.resize((width, height))
+        if (i + 1) % 500 == 0:
+            print(f"  {i + 1}/{NUM_IMAGES}")
 
-    # บันทึก
-    save_path = os.path.join(
-        output_folder,
-        f"clear{i+1}.jpg"
-    )
+    print(f"\nเสร็จแล้ว — {NUM_IMAGES} รูปใน {output_folder}")
+    print("ขั้นตอนถัดไป → python prepare_dataset.py")
 
-    final_img.save(save_path, quality=100)
 
-    print(f"สร้างรูป {i+1}/3000")
-
-print("เสร็จแล้ว")
+if __name__ == "__main__":
+    main()

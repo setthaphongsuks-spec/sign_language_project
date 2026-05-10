@@ -6,13 +6,14 @@ from tqdm import tqdm
 
 from config import ACTIONS, DATA_PATH, FEATURE_DIM
 
-ASL_DATA_PATH = Path("asl-alphabet/asl_alphabet_train/asl_alphabet_train")   # ← nested folder
+# โครงสร้างจริง: asl-alphabet/asl_alphabet_train/asl_alphabet_train/<label>/
+ASL_DATA_PATH = Path("asl-alphabet") / "asl_alphabet_train" / "asl_alphabet_train"
 
 # MediaPipe API ใหม่
-BaseOptions = mp.tasks.BaseOptions
-HandLandmarker = mp.tasks.vision.HandLandmarker
+BaseOptions           = mp.tasks.BaseOptions
+HandLandmarker        = mp.tasks.vision.HandLandmarker
 HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
-VisionRunningMode = mp.tasks.vision.RunningMode
+VisionRunningMode     = mp.tasks.vision.RunningMode
 
 
 def image_to_landmark(img_path: Path, landmarker) -> np.ndarray | None:
@@ -24,37 +25,41 @@ def image_to_landmark(img_path: Path, landmarker) -> np.ndarray | None:
     if img is None:
         return None
 
-    # แปลงเป็น RGB ก่อนส่งให้ MediaPipe
-    img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    img_rgb  = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=img_rgb)
 
-    # Detect landmarks
     result = landmarker.detect(mp_image)
 
     if not result.hand_landmarks:
         return None
 
-    # ใช้มือแรกที่เจอ
-    lm = result.hand_landmarks[0]
+    lm  = result.hand_landmarks[0]
     vec = np.array([[p.x, p.y, p.z] for p in lm], dtype=np.float32).flatten()
-    assert vec.shape == (FEATURE_DIM,)
+    assert vec.shape == (FEATURE_DIM,), f"shape ผิด: {vec.shape}"
     return vec
 
 
 def main():
+    # แก้ไข: แสดง path ที่ใช้จริง และตรวจสอบชัดเจน
+    print(f"ค้นหา dataset ที่: {ASL_DATA_PATH.resolve()}")
+
     if not ASL_DATA_PATH.exists():
         raise FileNotFoundError(
             f"ไม่พบ {ASL_DATA_PATH}\n"
             "กรุณาโหลด dataset จาก:\n"
             "  https://www.kaggle.com/datasets/grassknoted/asl-alphabet\n"
-            "แล้ว unzip ไว้ใน asl-alphabet/"
+            "แล้ว unzip ให้ได้โครงสร้าง:\n"
+            "  asl-alphabet/\n"
+            "    asl_alphabet_train/\n"
+            "      asl_alphabet_train/\n"
+            "        A/ B/ C/ ... Z/ space/ del/ nothing/\n"
+            "(clear/ อาจต้องสร้างเองด้วย create_multiple_images.py)"
         )
 
     DATA_PATH.mkdir(parents=True, exist_ok=True)
 
-    stats = {"ok": 0, "skip": 0, "no_hand": 0}
+    stats = {"ok": 0, "skip": 0, "no_hand": 0, "bad_read": 0}
 
-    # สร้าง HandLandmarker options
     options = HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_path="hand_landmarker.task"),
         running_mode=VisionRunningMode.IMAGE,
@@ -68,19 +73,30 @@ def main():
 
         for label in ACTIONS:
             label_dir = ASL_DATA_PATH / label
+
+            # แก้ไข: แจ้งเตือนแยก "ไม่มีโฟลเดอร์" vs "โฟลเดอร์ว่าง"
             if not label_dir.exists():
-                print(f"ไม่พบโฟลเดอร์: {label_dir}")
+                if label == "clear":
+                    print(f"[{label:>7}] ไม่พบโฟลเดอร์ — ใช้ create_multiple_images.py สร้างก่อน")
+                else:
+                    print(f"[{label:>7}] ไม่พบโฟลเดอร์ — ข้าม")
                 continue
 
             out_dir = DATA_PATH / label
             out_dir.mkdir(exist_ok=True)
 
+            # รองรับทั้ง .jpg และ .JPG
             img_files = sorted(label_dir.glob("*.jpg")) + sorted(label_dir.glob("*.JPG"))
+            if not img_files:
+                print(f"[{label:>7}] ไม่มีรูป .jpg ในโฟลเดอร์ — ข้าม")
+                continue
+
             print(f"[{label:>7}] {len(img_files)} รูป", end=" → ")
 
             ok_count = 0
             for img_path in tqdm(img_files, desc=label, leave=False):
                 out_path = out_dir / f"{img_path.stem}.npy"
+
                 if out_path.exists():
                     stats["skip"] += 1
                     ok_count += 1

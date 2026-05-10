@@ -1,18 +1,19 @@
+import time                          # แก้ไข: ย้าย import ออกนอก loop
 import cv2
 import numpy as np
 import mediapipe as mp
 from collections import deque
 from keras.models import load_model
 
-from config import MODEL_PATH, CONFIDENCE_THRESHOLD, FEATURE_DIM
+from config import MODEL_PATH, CONFIDENCE_THRESHOLD, FEATURE_DIM, LABELS_PATH
 
 # MediaPipe API ใหม่
-BaseOptions = mp.tasks.BaseOptions
-HandLandmarker = mp.tasks.vision.HandLandmarker
+BaseOptions        = mp.tasks.BaseOptions
+HandLandmarker     = mp.tasks.vision.HandLandmarker
 HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
-VisionRunningMode = mp.tasks.vision.RunningMode
+VisionRunningMode  = mp.tasks.vision.RunningMode
 
-#สีนิ้วแบบ skeleton สีสัน (BGR)
+# สีนิ้วแบบ skeleton สีสัน (BGR)
 FINGER_COLORS = {
     "thumb":  (0,   165, 255),   # ส้ม
     "index":  (0,   0,   255),   # แดง
@@ -49,7 +50,7 @@ def draw_hand_skeleton(image, hand_landmarks, h, w):
     for finger, indices in FINGER_GROUPS.items():
         color = FINGER_COLORS[finger]
         for i in range(len(indices) - 1):
-            cv2.line(image, pts[indices[i]], pts[indices[i+1]], color, 2, cv2.LINE_AA)
+            cv2.line(image, pts[indices[i]], pts[indices[i + 1]], color, 2, cv2.LINE_AA)
 
     # วาด dots
     for idx, pt in pts.items():
@@ -80,25 +81,25 @@ def extract_landmarks(hand_landmarks) -> np.ndarray:
 
 
 def draw_ui(image, text_buffer, letter, confidence, h, w):
-    #แถบด้านล่าง 
+    # แถบด้านล่าง
     bar_h = 140
     overlay = image.copy()
     cv2.rectangle(overlay, (0, h - bar_h), (w, h), (0, 0, 0), -1)
     cv2.addWeighted(overlay, 0.88, image, 0.12, 0, image)
 
-    #"Predicted Letter:" label
+    # "Predicted Letter:" label
     cv2.putText(image, "Predicted Letter:",
                 (18, h - bar_h + 28),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.65, (180, 180, 180), 1, cv2.LINE_AA)
 
-    #ตัวอักษรที่ทำนายขนาดใหญ่
+    # ตัวอักษรที่ทำนายขนาดใหญ่
     if letter:
         conf_color = (0, 255, 120) if confidence >= CONFIDENCE_THRESHOLD else (0, 180, 255)
         cv2.putText(image, letter,
                     (18, h - bar_h + 105),
                     cv2.FONT_HERSHEY_SIMPLEX, 3.0, conf_color, 4, cv2.LINE_AA)
 
-        # confidence bar1
+        # confidence bar
         bar_w = int(confidence * 150)
         cv2.rectangle(image, (130, h - bar_h + 75), (130 + bar_w, h - bar_h + 93),
                       conf_color, -1)
@@ -106,12 +107,13 @@ def draw_ui(image, text_buffer, letter, confidence, h, w):
                     (290, h - bar_h + 89),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, (220, 220, 220), 1, cv2.LINE_AA)
 
-    #Text buffer (ข้อความที่พิมพ์สะสม)
-    cv2.putText(image, "Text: " + text_buffer[-30:],   # แสดง 30 ตัวสุดท้าย
+    # Text buffer (แสดง 40 ตัวสุดท้าย) แก้ไข: เพิ่มจาก 30 → 40
+    display_text = "Text: " + text_buffer[-40:]
+    cv2.putText(image, display_text,
                 (18, h - 12),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
 
-    #คำแนะนำ มุมบนขวา
+    # คำแนะนำ มุมบนขวา
     hints = ["Q=Quit", "C=Clear", "SPACE=Add space", "BKSP=Delete"]
     for i, hint in enumerate(hints):
         cv2.putText(image, hint,
@@ -120,25 +122,37 @@ def draw_ui(image, text_buffer, letter, confidence, h, w):
 
 
 def main():
-    model_path    = MODEL_PATH
-    labels_path   = "label_classes.npy"
+    # ตรวจสอบไฟล์ก่อน
+    if not MODEL_PATH.exists():
+        raise FileNotFoundError(f"ไม่พบ {MODEL_PATH} — กรุณารัน train_model.py ก่อน")
+    if not LABELS_PATH.exists():
+        raise FileNotFoundError(f"ไม่พบ {LABELS_PATH} — กรุณารัน train_model.py ก่อน")
 
-    if not model_path.exists():
-        raise FileNotFoundError(f"ไม่พบ {model_path} — กรุณารัน train_model.py ก่อน")
+    model  = load_model(str(MODEL_PATH))
+    labels = np.load(str(LABELS_PATH), allow_pickle=True)
 
-    model  = load_model(str(model_path))
-    labels = np.load(labels_path, allow_pickle=True)
+    # ตรวจสอบ output shape ให้ตรงกับ labels  แก้ไข: เพิ่ม sanity check
+    num_model_outputs = model.output_shape[-1]
+    if num_model_outputs != len(labels):
+        raise ValueError(
+            f"Model มี {num_model_outputs} outputs แต่ label_classes มี {len(labels)} — "
+            "กรุณา retrain โมเดลใหม่"
+        )
 
-    #Buffer สำหรับ stabilize prediction
-    pred_buffer   = deque(maxlen=12)    # เก็บ 12 frame ล่าสุด
-    confirm_count = 0                   # นับเฟรมที่ตัวอักษรเดิมต่อเนื่อง
-    CONFIRM_FRAMES = 20                 # ต้องเห็นตัวเดิมกี่เฟรมถึงจะ "พิมพ์"
-    last_added    = ""                  # ตัวล่าสุดที่เพิ่มลง buffer แล้ว
-    text_buffer   = ""                  # ข้อความสะสม
+    print(f"โหลด model สำเร็จ — {len(labels)} classes: {list(labels)}")
+
+    # Buffer สำหรับ stabilize prediction
+    pred_buffer   = deque(maxlen=12)
+    confirm_count = 0
+    CONFIRM_FRAMES = 20
+    last_added    = ""
+    text_buffer   = ""
     current_letter = ""
     current_conf   = 0.0
 
     cap = cv2.VideoCapture(0)
+    if not cap.isOpened():                      # แก้ไข: ตรวจสอบกล้องก่อน
+        raise RuntimeError("ไม่สามารถเปิดกล้องได้ — ตรวจสอบ device index")
 
     # สร้าง HandLandmarker สำหรับ video
     options = HandLandmarkerOptions(
@@ -162,14 +176,13 @@ def main():
 
             # สร้าง MediaPipe Image (convert BGR → RGB)
             frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
+            mp_image  = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
 
-            # Detect landmarks (ต้องมี timestamp สำหรับ video mode)
-            import time
-            timestamp_ms = int(time.time() * 1000)
+            # Detect landmarks — timestamp ต้องเพิ่มขึ้นเรื่อยๆ (VIDEO mode)
+            timestamp_ms = int(time.time() * 1000)   # import อยู่ข้างบนแล้ว
             result = landmarker.detect_for_video(mp_image, timestamp_ms)
 
-            image = frame.copy()  # ใช้ frame เดิม
+            image = frame.copy()
 
             if result.hand_landmarks:
                 hand_lm = result.hand_landmarks[0]
@@ -177,23 +190,27 @@ def main():
                 # วาด skeleton
                 draw_hand_skeleton(image, hand_lm, h, w)
 
-                # Predict
-                vec  = extract_landmarks(hand_lm)
-                res  = model.predict(vec[np.newaxis], verbose=0)[0]
-                idx  = int(np.argmax(res))
-                conf = float(res[idx])
+                # Predict แก้ไข: ห่อด้วย try/except
+                try:
+                    vec = extract_landmarks(hand_lm)
+                    res = model.predict(vec[np.newaxis], verbose=0)[0]
+                    idx  = int(np.argmax(res))
+                    conf = float(res[idx])
 
-                current_letter = labels[idx]
-                current_conf   = conf
+                    current_letter = labels[idx]
+                    current_conf   = conf
 
-                pred_buffer.append(idx)
+                    pred_buffer.append(idx)
+                except Exception as e:
+                    print(f"[predict error] {e}")
+                    current_letter = ""
+                    current_conf   = 0.0
 
                 # Auto-type logic
-                # ถ้าตัวเดิม stable ครบ CONFIRM_FRAMES → พิมพ์ 1 ครั้ง
                 if len(pred_buffer) >= 8:
-                    buf = list(pred_buffer)
+                    buf         = list(pred_buffer)
                     most_common = max(set(buf), key=buf.count)
-                    stable = buf.count(most_common) >= 7
+                    stable      = buf.count(most_common) >= 7
 
                     if stable and labels[most_common] not in ("nothing",):
                         if labels[most_common] == last_added:
@@ -214,7 +231,7 @@ def main():
                                 text_buffer += letter
                             confirm_count = 0   # reset หลังพิมพ์
 
-                #Progress bar (รอ CONFIRM_FRAMES)
+                # Progress bar (รอ CONFIRM_FRAMES)
                 progress = min(confirm_count / CONFIRM_FRAMES, 1.0)
                 bar_len  = int(progress * (w - 20))
                 cv2.rectangle(image, (10, h - 150), (10 + bar_len, h - 143),
@@ -237,9 +254,9 @@ def main():
             elif key == ord("c"):
                 text_buffer = ""
                 print("Cleared")
-            elif key == 8:   # Backspace
+            elif key == 8:    # Backspace
                 text_buffer = text_buffer[:-1]
-            elif key == 32:  # Space bar
+            elif key == 32:   # Space bar
                 text_buffer += " "
 
     cap.release()
