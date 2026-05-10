@@ -8,10 +8,14 @@ from config import ACTIONS, DATA_PATH, FEATURE_DIM
 
 ASL_DATA_PATH = Path("asl-alphabet/asl_alphabet_train/asl_alphabet_train")   # ← nested folder
 
-mp_hands = mp.solutions.hands
+# MediaPipe API ใหม่
+BaseOptions = mp.tasks.BaseOptions
+HandLandmarker = mp.tasks.vision.HandLandmarker
+HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
+VisionRunningMode = mp.tasks.vision.RunningMode
 
 
-def image_to_landmark(img_path: Path, hands) -> np.ndarray | None:
+def image_to_landmark(img_path: Path, landmarker) -> np.ndarray | None:
     """
     อ่านรูป → detect มือ → คืน landmark vector ขนาด 63 (21×3)
     คืน None ถ้า detect ไม่เจอมือ
@@ -20,14 +24,19 @@ def image_to_landmark(img_path: Path, hands) -> np.ndarray | None:
     if img is None:
         return None
 
-    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-    result = hands.process(rgb)
+    # แปลงเป็น RGB ก่อนส่งให้ MediaPipe
+    img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=img_rgb)
 
-    if not result.multi_hand_landmarks:
+    # Detect landmarks
+    result = landmarker.detect(mp_image)
+
+    if not result.hand_landmarks:
         return None
 
-    lm = result.multi_hand_landmarks[0]   # ใช้มือแรกที่เจอ
-    vec = np.array([[p.x, p.y, p.z] for p in lm.landmark], dtype=np.float32).flatten()
+    # ใช้มือแรกที่เจอ
+    lm = result.hand_landmarks[0]
+    vec = np.array([[p.x, p.y, p.z] for p in lm], dtype=np.float32).flatten()
     assert vec.shape == (FEATURE_DIM,)
     return vec
 
@@ -45,11 +54,17 @@ def main():
 
     stats = {"ok": 0, "skip": 0, "no_hand": 0}
 
-    with mp_hands.Hands(
-        static_image_mode=True,
-        max_num_hands=1,
-        min_detection_confidence=0.5,
-    ) as hands:
+    # สร้าง HandLandmarker options
+    options = HandLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path="hand_landmarker.task"),
+        running_mode=VisionRunningMode.IMAGE,
+        num_hands=1,
+        min_hand_detection_confidence=0.5,
+        min_hand_presence_confidence=0.5,
+        min_tracking_confidence=0.5
+    )
+
+    with HandLandmarker.create_from_options(options) as landmarker:
 
         for label in ACTIONS:
             label_dir = ASL_DATA_PATH / label
@@ -71,7 +86,7 @@ def main():
                     ok_count += 1
                     continue
 
-                vec = image_to_landmark(img_path, hands)
+                vec = image_to_landmark(img_path, landmarker)
                 if vec is None:
                     stats["no_hand"] += 1
                     continue

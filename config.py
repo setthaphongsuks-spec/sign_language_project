@@ -3,7 +3,7 @@
 from pathlib import Path
 
 # ตัวอักษร
-ACTIONS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ") + ["space", "del", "nothing"]
+ACTIONS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ") + ["space", "del", "nothing", "clear"]
 NUM_CLASSES = len(ACTIONS)   # 29
 
 # Feature: landmark มือ 1 ข้าง = 21 จุด × 3 (x,y,z) = 63

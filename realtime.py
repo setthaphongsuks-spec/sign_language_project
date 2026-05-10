@@ -6,8 +6,11 @@ from keras.models import load_model
 
 from config import MODEL_PATH, CONFIDENCE_THRESHOLD, FEATURE_DIM
 
-mp_hands     = mp.solutions.hands
-mp_drawing   = mp.solutions.drawing_utils
+# MediaPipe API ใหม่
+BaseOptions = mp.tasks.BaseOptions
+HandLandmarker = mp.tasks.vision.HandLandmarker
+HandLandmarkerOptions = mp.tasks.vision.HandLandmarkerOptions
+VisionRunningMode = mp.tasks.vision.RunningMode
 
 #สีนิ้วแบบ skeleton สีสัน (BGR)
 FINGER_COLORS = {
@@ -32,11 +35,11 @@ FINGERTIPS = {4: "thumb", 8: "index", 12: "middle", 16: "ring", 20: "pinky"}
 
 def draw_hand_skeleton(image, hand_landmarks, h, w):
     """วาด skeleton มือแบบก้างปลาสีสัน"""
-    if hand_landmarks is None:
+    if hand_landmarks is None or len(hand_landmarks) == 0:
         return
 
     pts = {i: (int(lm.x * w), int(lm.y * h))
-           for i, lm in enumerate(hand_landmarks.landmark)}
+           for i, lm in enumerate(hand_landmarks)}
 
     # วาด palm (ฝ่ามือ)
     for a, b in PALM_CONNECTIONS:
@@ -72,7 +75,7 @@ def normalize_landmarks(vec: np.ndarray) -> np.ndarray:
 
 def extract_landmarks(hand_landmarks) -> np.ndarray:
     vec = np.array([[lm.x, lm.y, lm.z]
-                    for lm in hand_landmarks.landmark], dtype=np.float32).flatten()
+                    for lm in hand_landmarks], dtype=np.float32).flatten()
     return normalize_landmarks(vec)
 
 
@@ -95,7 +98,7 @@ def draw_ui(image, text_buffer, letter, confidence, h, w):
                     (18, h - bar_h + 105),
                     cv2.FONT_HERSHEY_SIMPLEX, 3.0, conf_color, 4, cv2.LINE_AA)
 
-        # confidence bar
+        # confidence bar1
         bar_w = int(confidence * 150)
         cv2.rectangle(image, (130, h - bar_h + 75), (130 + bar_w, h - bar_h + 93),
                       conf_color, -1)
@@ -137,11 +140,17 @@ def main():
 
     cap = cv2.VideoCapture(0)
 
-    with mp_hands.Hands(
-        max_num_hands=1,
-        min_detection_confidence=0.6,
-        min_tracking_confidence=0.6,
-    ) as hands:
+    # สร้าง HandLandmarker สำหรับ video
+    options = HandLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path="hand_landmarker.task"),
+        running_mode=VisionRunningMode.VIDEO,
+        num_hands=1,
+        min_hand_detection_confidence=0.6,
+        min_hand_presence_confidence=0.6,
+        min_tracking_confidence=0.6
+    )
+
+    with HandLandmarker.create_from_options(options) as landmarker:
 
         while cap.isOpened():
             ret, frame = cap.read()
@@ -151,14 +160,19 @@ def main():
             frame = cv2.flip(frame, 1)   # กระจก
             h, w  = frame.shape[:2]
 
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            rgb.flags.writeable = False
-            results = hands.process(rgb)
-            rgb.flags.writeable = True
-            image = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            # สร้าง MediaPipe Image (convert BGR → RGB)
+            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
 
-            if results.multi_hand_landmarks:
-                hand_lm = results.multi_hand_landmarks[0]
+            # Detect landmarks (ต้องมี timestamp สำหรับ video mode)
+            import time
+            timestamp_ms = int(time.time() * 1000)
+            result = landmarker.detect_for_video(mp_image, timestamp_ms)
+
+            image = frame.copy()  # ใช้ frame เดิม
+
+            if result.hand_landmarks:
+                hand_lm = result.hand_landmarks[0]
 
                 # วาด skeleton
                 draw_hand_skeleton(image, hand_lm, h, w)
@@ -194,6 +208,8 @@ def main():
                                 text_buffer += " "
                             elif letter == "del":
                                 text_buffer = text_buffer[:-1]
+                            elif letter == "clear":
+                                text_buffer = ""
                             else:
                                 text_buffer += letter
                             confirm_count = 0   # reset หลังพิมพ์
